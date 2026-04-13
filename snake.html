@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Snake 🐍</title>
+  <style>
+    /* ── Estilos generales ── */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: #1a1a2e;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      font-family: 'Segoe UI', sans-serif;
+      color: white;
+      touch-action: none; /* Evita que el navegador haga zoom al tocar */
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 8px;
+      letter-spacing: 2px;
+      color: #4ecca3;
+    }
+
+    #score-board {
+      font-size: 1.1rem;
+      margin-bottom: 12px;
+      color: #aaa;
+    }
+
+    #score-board span {
+      color: #4ecca3;
+      font-weight: bold;
+    }
+
+    /* ── El tablero de juego ── */
+    canvas {
+      border: 3px solid #4ecca3;
+      border-radius: 8px;
+      display: block;
+      background: #16213e;
+    }
+
+    /* ── Pantalla de inicio / game over ── */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.75);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      z-index: 10;
+    }
+
+    #overlay h2 {
+      font-size: 2rem;
+      color: #4ecca3;
+    }
+
+    #overlay p {
+      color: #ccc;
+      font-size: 1rem;
+      text-align: center;
+      padding: 0 24px;
+    }
+
+    #overlay button {
+      background: #4ecca3;
+      color: #1a1a2e;
+      border: none;
+      padding: 14px 36px;
+      font-size: 1.1rem;
+      font-weight: bold;
+      border-radius: 50px;
+      cursor: pointer;
+      margin-top: 8px;
+      transition: transform 0.1s;
+    }
+
+    #overlay button:active {
+      transform: scale(0.96);
+    }
+
+    /* ── Controles táctiles (flechas en pantalla) ── */
+    #controls {
+      display: grid;
+      grid-template-columns: repeat(3, 60px);
+      grid-template-rows: repeat(2, 60px);
+      gap: 8px;
+      margin-top: 20px;
+    }
+
+    .btn-dir {
+      background: #16213e;
+      border: 2px solid #4ecca3;
+      border-radius: 10px;
+      color: #4ecca3;
+      font-size: 1.6rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      transition: background 0.1s;
+    }
+
+    .btn-dir:active {
+      background: #4ecca3;
+      color: #1a1a2e;
+    }
+
+    #btn-up    { grid-column: 2; grid-row: 1; }
+    #btn-left  { grid-column: 1; grid-row: 2; }
+    #btn-down  { grid-column: 2; grid-row: 2; }
+    #btn-right { grid-column: 3; grid-row: 2; }
+  </style>
+</head>
+<body>
+
+  <h1>🐍 Snake</h1>
+  <div id="score-board">Puntos: <span id="score">0</span> &nbsp;|&nbsp; Récord: <span id="best">0</span></div>
+
+  <!-- El tablero donde se dibuja el juego -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Controles de dirección táctiles -->
+  <div id="controls">
+    <button class="btn-dir" id="btn-up">▲</button>
+    <button class="btn-dir" id="btn-left">◀</button>
+    <button class="btn-dir" id="btn-down">▼</button>
+    <button class="btn-dir" id="btn-right">▶</button>
+  </div>
+
+  <!-- Pantalla de inicio / fin de partida -->
+  <div id="overlay">
+    <h2 id="overlay-title">🐍 Snake</h2>
+    <p id="overlay-msg">Mueve la serpiente para comer la comida 🍎<br>¡No choques con las paredes ni contigo mismo!</p>
+    <button id="overlay-btn">¡Jugar!</button>
+  </div>
+
+  <script>
+    // ─────────────────────────────────────────────
+    //  CONFIGURACIÓN DEL JUEGO
+    // ─────────────────────────────────────────────
+    const CELL = 20;          // Tamaño de cada celda en píxeles
+    const COLS = 20;          // Número de columnas del tablero
+    const ROWS = 20;          // Número de filas del tablero
+    const SPEED_MS = 140;     // Milisegundos entre cada movimiento (menos = más rápido)
+
+    // ─────────────────────────────────────────────
+    //  REFERENCIAS A ELEMENTOS HTML
+    // ─────────────────────────────────────────────
+    const canvas      = document.getElementById('gameCanvas');
+    const ctx         = canvas.getContext('2d');   // El "pincel" con el que dibujamos
+    const scoreEl     = document.getElementById('score');
+    const bestEl      = document.getElementById('best');
+    const overlay     = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlay-title');
+    const overlayMsg  = document.getElementById('overlay-msg');
+    const overlayBtn  = document.getElementById('overlay-btn');
+
+    // Ajustamos el tamaño del canvas al tablero
+    canvas.width  = COLS * CELL;
+    canvas.height = ROWS * CELL;
+
+    // ─────────────────────────────────────────────
+    //  VARIABLES DEL JUEGO
+    // ─────────────────────────────────────────────
+    let snake;        // Array de segmentos de la serpiente [{x, y}, ...]
+    let direction;    // Dirección actual: {x: 1, y: 0} = derecha, etc.
+    let nextDir;      // Próxima dirección (para no procesar dos teclas a la vez)
+    let food;         // Posición de la comida {x, y}
+    let score;        // Puntos actuales
+    let best = 0;     // Récord (se guarda en la sesión)
+    let gameLoop;     // Referencia al intervalo del juego
+    let running = false;
+
+    // ─────────────────────────────────────────────
+    //  INICIALIZAR / REINICIAR EL JUEGO
+    // ─────────────────────────────────────────────
+    function startGame() {
+      // La serpiente empieza en el centro con 3 segmentos
+      snake = [
+        { x: 10, y: 10 },
+        { x:  9, y: 10 },
+        { x:  8, y: 10 },
+      ];
+      direction = { x: 1, y: 0 };  // Empieza moviéndose a la derecha
+      nextDir   = { x: 1, y: 0 };
+      score = 0;
+      scoreEl.textContent = 0;
+      spawnFood();
+      overlay.style.display = 'none';
+      running = true;
+
+      clearInterval(gameLoop);
+      gameLoop = setInterval(tick, SPEED_MS);
+    }
+
+    // ─────────────────────────────────────────────
+    //  COLOCAR COMIDA EN POSICIÓN ALEATORIA
+    // ─────────────────────────────────────────────
+    function spawnFood() {
+      let pos;
+      do {
+        // Posición aleatoria dentro del tablero
+        pos = {
+          x: Math.floor(Math.random() * COLS),
+          y: Math.floor(Math.random() * ROWS),
+        };
+        // Repetir si la posición ya está ocupada por la serpiente
+      } while (snake.some(seg => seg.x === pos.x && seg.y === pos.y));
+      food = pos;
+    }
+
+    // ─────────────────────────────────────────────
+    //  EL "TICK" - Se ejecuta cada SPEED_MS ms
+    // ─────────────────────────────────────────────
+    function tick() {
+      direction = nextDir;
+
+      // Nueva cabeza en la dirección actual
+      const head = {
+        x: snake[0].x + direction.x,
+        y: snake[0].y + direction.y,
+      };
+
+      // ¿Chocó con una pared?
+      if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS) {
+        return gameOver();
+      }
+
+      // ¿Chocó consigo misma?
+      if (snake.some(seg => seg.x === head.x && seg.y === head.y)) {
+        return gameOver();
+      }
+
+      // Agregar la nueva cabeza al frente de la serpiente
+      snake.unshift(head);
+
+      // ¿Comió la comida?
+      if (head.x === food.x && head.y === food.y) {
+        score++;
+        scoreEl.textContent = score;
+        if (score > best) {
+          best = score;
+          bestEl.textContent = best;
+        }
+        spawnFood(); // Nueva comida
+        // No eliminamos la cola → la serpiente crece
+      } else {
+        snake.pop(); // Eliminamos la cola → longitud constante
+      }
+
+      draw();
+    }
+
+    // ─────────────────────────────────────────────
+    //  DIBUJAR EL JUEGO
+    // ─────────────────────────────────────────────
+    function draw() {
+      // Limpiar el canvas
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Dibujar la cuadrícula (opcional, efecto visual)
+      ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+      ctx.lineWidth = 0.5;
+      for (let c = 0; c < COLS; c++) {
+        for (let r = 0; r < ROWS; r++) {
+          ctx.strokeRect(c * CELL, r * CELL, CELL, CELL);
+        }
+      }
+
+      // Dibujar la comida 🍎
+      ctx.fillStyle = '#ff6b6b';
+      ctx.beginPath();
+      ctx.arc(
+        food.x * CELL + CELL / 2,
+        food.y * CELL + CELL / 2,
+        CELL / 2 - 2,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+
+      // Dibujar cada segmento de la serpiente
+      snake.forEach((seg, index) => {
+        // La cabeza es más clara que el cuerpo
+        ctx.fillStyle = index === 0 ? '#4ecca3' : '#2a9d8f';
+        ctx.beginPath();
+        ctx.roundRect(
+          seg.x * CELL + 2,
+          seg.y * CELL + 2,
+          CELL - 4,
+          CELL - 4,
+          4
+        );
+        ctx.fill();
+      });
+    }
+
+    // ─────────────────────────────────────────────
+    //  FIN DEL JUEGO
+    // ─────────────────────────────────────────────
+    function gameOver() {
+      clearInterval(gameLoop);
+      running = false;
+      overlayTitle.textContent = '💀 Game Over';
+      overlayMsg.textContent   = `Conseguiste ${score} punto${score !== 1 ? 's' : ''}. ¡Inténtalo de nuevo!`;
+      overlayBtn.textContent   = 'Jugar otra vez';
+      overlay.style.display    = 'flex';
+    }
+
+    // ─────────────────────────────────────────────
+    //  CONTROLES DE TECLADO (para desktop)
+    // ─────────────────────────────────────────────
+    document.addEventListener('keydown', e => {
+      if (!running) return;
+      const map = {
+        ArrowUp:    { x: 0, y: -1 },
+        ArrowDown:  { x: 0, y:  1 },
+        ArrowLeft:  { x: -1, y: 0 },
+        ArrowRight: { x:  1, y: 0 },
+      };
+      const d = map[e.key];
+      if (!d) return;
+      // Evitar ir en dirección contraria
+      if (d.x !== -direction.x || d.y !== -direction.y) {
+        nextDir = d;
+      }
+      e.preventDefault();
+    });
+
+    // ─────────────────────────────────────────────
+    //  CONTROLES TÁCTILES (botones en pantalla)
+    // ─────────────────────────────────────────────
+    function setDir(dx, dy) {
+      if (!running) return;
+      if (dx !== -direction.x || dy !== -direction.y) {
+        nextDir = { x: dx, y: dy };
+      }
+    }
+
+    document.getElementById('btn-up').addEventListener('click',    () => setDir( 0, -1));
+    document.getElementById('btn-down').addEventListener('click',  () => setDir( 0,  1));
+    document.getElementById('btn-left').addEventListener('click',  () => setDir(-1,  0));
+    document.getElementById('btn-right').addEventListener('click', () => setDir( 1,  0));
+
+    // ─────────────────────────────────────────────
+    //  CONTROL POR SWIPE (deslizar el dedo)
+    // ─────────────────────────────────────────────
+    let touchStartX = 0;
+    let touchStartY = 0;
+
+    canvas.addEventListener('touchstart', e => {
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    });
+
+    canvas.addEventListener('touchend', e => {
+      if (!running) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      // Solo cambia si el swipe fue suficientemente grande
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+
+      if (Math.abs(dx) > Math.abs(dy)) {
+        setDir(dx > 0 ? 1 : -1, 0);  // Swipe horizontal
+      } else {
+        setDir(0, dy > 0 ? 1 : -1);  // Swipe vertical
+      }
+    });
+
+    // ─────────────────────────────────────────────
+    //  BOTÓN DEL OVERLAY
+    // ─────────────────────────────────────────────
+    overlayBtn.addEventListener('click', startGame);
+  </script>
+</body>
+</html>
